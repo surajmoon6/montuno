@@ -12,7 +12,9 @@ The user gives a video task and wants to see what you did as separate clips they
 on it piece by piece, and finish with the open timeline and its link. Never hand over only a flattened MP4, and never put a whole
 finished video on the timeline as one clip when its parts can be separate.
 
-First time on a computer: `T doctor` says what is missing and how to get it. Ask before installing anything. `T demo` opens a sample video.
+First time on a computer: `T doctor` says what is missing and how to get it. Ask before installing anything. `T demo` starts the server, makes a sample video and prints
+its link; then go on with steps 3 and 4 below. `T stop` stops the server, which also stops by itself after an hour without use. If port 4777 is taken,
+put `TIMELINE_PORT=4778` in front of every command; `TIMELINE_HOME` moves the videos folder.
 
 ## Open a video
 
