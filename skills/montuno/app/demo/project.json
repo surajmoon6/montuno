@@ -1,0 +1,14 @@
+{"rev":1,"name":"Demo reel","width":1080,"height":1920,"fps":30,
+"tracks":[{"id":"t1","name":"Titles","kind":"text"},{"id":"t2","name":"Labels","kind":"text"},{"id":"v1","name":"Scenes","kind":"video"},{"id":"a1","name":"Music","kind":"audio"}],
+"clips":[
+{"id":"s1","track":"v1","media":"Play.mp4","label":"Opening","start":0,"dur":3.5,"in":0,"volume":0,"fadeIn":0.3},
+{"id":"s2","track":"v1","media":"Clips.mp4","label":"The timeline","start":3.5,"dur":3.5,"in":0.2,"volume":0,"trans":"push","transDur":0.6},
+{"id":"s3","track":"v1","media":"Together.mp4","label":"Together","start":7,"dur":3.5,"in":0.2,"volume":0,"trans":"up","transDur":0.6},
+{"id":"s4","track":"v1","media":"Finish.mp4","label":"Ending","start":10.5,"dur":3.5,"in":0,"volume":0,"trans":"zoom","transDur":0.6,"fadeOut":0.6},
+{"id":"h1","track":"t1","start":0.3,"dur":3,"text":"Say it.\n*See it.*","font":"DM Serif Display","size":170,"color":"#ffffff","accent":"#ffd36b","accentItalic":true,"x":0,"y":-520,"anim":"rise","motionOut":"fade"},
+{"id":"h2","track":"t1","start":4,"dur":2.8,"text":"Every cut\nstays open","font":"Archivo Wide","weight":800,"size":118,"spacing":-0.02,"color":"#ffffff","x":0,"y":-520,"motionIn":"up","motionOut":"up"},
+{"id":"h3","track":"t1","start":7.5,"dur":2.8,"text":"You edit.\nClaude edits.","font":"Archivo Wide","weight":800,"size":104,"spacing":-0.02,"color":"#ffffff","x":0,"y":-520,"motionIn":"left","motionOut":"fade"},
+{"id":"h4","track":"t1","start":11,"dur":2.8,"text":"Now change\n*everything*","font":"DM Serif Display","size":160,"color":"#ffffff","accent":"#ffd36b","accentItalic":true,"x":0,"y":-520,"anim":"rise"},
+{"id":"l1","track":"t2","start":4.4,"dur":2.4,"text":"Drag a clip to try","font":"Archivo","weight":700,"size":46,"color":"#101a3a","bg":true,"bgColor":"#ffffff","radius":0.39,"badge":"1","badgeColor":"#ff9a3d","x":0,"y":560,"motionIn":"pop","motionOut":"fade"},
+{"id":"l2","track":"t2","start":7.9,"dur":2.4,"text":"Double-click these words","font":"Archivo","weight":700,"size":46,"color":"#101a3a","bg":true,"bgColor":"#ffffff","radius":0.39,"badge":"2","badgeColor":"#ff9a3d","x":0,"y":560,"motionIn":"pop","motionOut":"fade"},
+{"id":"m1","track":"a1","media":"Beat.m4a","label":"Beat","start":0,"dur":14,"in":0,"volume":0.8,"fadeOut":1.2}]}

@@ -1,0 +1,14 @@
+{
+  "name": "montuno",
+  "version": "1.0.0",
+  "description": "Edit video with Claude Code on a real timeline. Every cut, title and sound stays a clip that both of you can change, live.",
+  "author": { "name": "Montuno" },
+  "homepage": "https://montuno-editor.vercel.app",
+  "repository": "https://github.com/surajmoon6/montuno",
+  "license": "MIT",
+  "keywords": ["video", "editor", "timeline", "reels", "captions", "ffmpeg"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/surajmoon6/montuno#readme",
+  "supportUrl": "https://github.com/surajmoon6/montuno/issues",
+  "privacyPolicyUrl": "https://github.com/surajmoon6/montuno/blob/main/PRIVACY.md"
+}
