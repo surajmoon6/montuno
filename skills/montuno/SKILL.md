@@ -1,6 +1,6 @@
 ---
 name: montuno
-description: Edit video with Claude on a real timeline that both of you can change. Use for any video task - make a reel, short, explainer or ad, cut, trim, assemble, caption, retime, add titles, music, motion or transitions - and when the user says "open the timeline", "listen to the editor", or names an earlier video. Every cut, title and sound stays a separate clip in a local browser editor, with a prompt box in it, instead of one finished MP4.
+description: Edit video with Claude on a real timeline that both of you can change. Use for any video task - make a reel, short, explainer or ad, cut, trim, assemble, caption, retime, add titles, music, motion or transitions - and when the user says "open the timeline", "listen to the editor", "update Montuno", or names an earlier video. Every cut, title and sound stays a separate clip in a local browser editor, with a prompt box in it, instead of one finished MP4.
 ---
 
 # Montuno
@@ -15,6 +15,9 @@ finished video on the timeline as one clip when its parts can be separate.
 First time on a computer: `T doctor` says what is missing and how to get it. Ask before installing anything. `T demo` starts the server, makes a sample video and prints
 its link; then go on with steps 3 and 4 below. `T stop` stops the server, which also stops by itself after an hour without use. If port 4777 is taken,
 put `TIMELINE_PORT=4778` in front of every command; `TIMELINE_HOME` moves the videos folder.
+
+Updates: when a newer version is out, `T open` prints a note and the editor shows an Update button at the top. Mention it once. Run `T update` only when the user
+asks for the update: it installs the new version through Claude Code, changes the open editor over and prints what is new. If it fails, the version they have keeps running; pass on the reason.
 
 ## Open a video
 

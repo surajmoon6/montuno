@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const PORT = +process.env.TIMELINE_PORT || 4777;
-const os = require('os'), Shared = require('./shared.js'), { apply } = require('./ops.js'), { installed } = require('./tools.js');
+const os = require('os'), Shared = require('./shared.js'), { apply } = require('./ops.js'), { installed } = require('./tools.js'), U = require('./update.js');
 // Videos live in Movies (Mac) or Videos (Windows, Linux). A folder from the first version of this editor is kept.
 const VIDEOS = path.join(os.homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos'), OLD = path.join(VIDEOS, 'Claude Timeline');
 const HOME = process.env.TIMELINE_HOME || (fs.existsSync(OLD) ? OLD : path.join(VIDEOS, 'Montuno'));
@@ -300,7 +300,7 @@ const looks = new Map(); // pictures of the timeline, drawn by the open editor p
 /* ---------- requests for this project ---------- */
 async function handle(req, res, u, p) {
     const is = (m, x) => req.method === m && p === x;
-    if (is('GET', '/api/events')) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`data: ${JSON.stringify({ type: 'hello', v: Math.max(...['index.html', 'shared.js', 'build.js', 'studio.js', 'look.css'].map(f => fs.statSync(path.join(__dirname, f)).mtimeMs)) })}\n\n`); clients.add(res); return req.on('close', () => clients.delete(res)); }
+    if (is('GET', '/api/events')) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`data: ${JSON.stringify({ type: 'hello', v: Math.max(...['index.html', 'shared.js', 'build.js', 'studio.js', 'version.js', 'look.css'].map(f => fs.statSync(path.join(__dirname, f)).mtimeMs)) })}\n\n`); clients.add(res); return req.on('close', () => clients.delete(res)); }
     if (is('GET', '/api/project')) { readDisk(); return json(res, 200, project); }
     if (is('GET', '/api/media')) return json(res, 200, [...media.values()].map(m => ({ ...m, path: path.join(MEDIA, m.name) })));
     if (is('PUT', '/api/project')) {
@@ -383,12 +383,12 @@ async function handle(req, res, u, p) {
     for (const [pre, folder] of [['/media/', MEDIA], ['/cache/', CACHE], ['/exports/', EXPORTS]]) if (req.method === 'GET' && p.startsWith(pre)) return file(req, res, folder, p.slice(pre.length));
     res.writeHead(404); res.end();
 }
-const ctx = { flush: () => histT && saveSteps(), handle, deliver, tellChat, idle: () => { if (working) { working = false; chat = chat.filter(m => !m.busy); tellChat(); } }, busy: () => clients.size > 0 || !!exporting || [...media.values()].some(m => m.status === 'preparing') };
+const ctx = { exporting: () => !!exporting || !!reel, flush: () => histT && saveSteps(), handle, deliver, tellChat, idle: () => { if (working) { working = false; chat = chat.filter(m => !m.busy); tellChat(); } }, busy: () => clients.size > 0 || !!exporting || [...media.values()].some(m => m.status === 'preparing') };
 open.set(NAME, ctx); return ctx;
 }
 
 /* ---------- server ---------- */
-let lastUse = Date.now();
+let lastUse = Date.now(), updating = false; const exportsRun = () => [...open.values()].some(o => o.exporting());
 http.createServer(async (req, res) => {
   try {
     // Only this computer's own editor page may talk to the server.
@@ -400,8 +400,15 @@ http.createServer(async (req, res) => {
     if (!p.endsWith('/listen')) lastUse = Date.now(); // a listening chat alone does not keep the server running
     if (p === '/' && req.method === 'GET') return file(req, res, __dirname, 'home.html');
     if (p.startsWith('/fonts/') && req.method === 'GET') return file(req, res, path.join(__dirname, 'fonts'), p.slice(7));
-    if (['/shared.js', '/build.js', '/studio.js', '/look.css'].includes(p) && req.method === 'GET') return file(req, res, __dirname, p.slice(1));
-    if (p === '/ping') return json(res, 200, { app: 'montuno', home: HOME, pid: process.pid });
+    if (['/shared.js', '/build.js', '/studio.js', '/version.js', '/look.css'].includes(p) && req.method === 'GET') return file(req, res, __dirname, p.slice(1));
+    if (p === '/ping') return json(res, 200, { app: 'montuno', version: U.VERSION, home: HOME, pid: process.pid, dir: __dirname, busy: exportsRun() });
+    if (p === '/update' && req.method === 'GET') return json(res, 200, await U.check(own('.update.json'), u.searchParams.has('known') ? false : undefined));
+    if (p === '/update' && req.method === 'POST') { // the Update button in the editor, or its "what is new" was read
+      if ((await body(req)).seen) { U.seen(own('.update.json')); return json(res, 200, {}); }
+      if (updating || exportsRun()) return json(res, 409, { error: updating ? 'It is already updating' : 'A video is being exported. Update when it is finished' });
+      updating = true; try { const { version } = await U.install(own('.update.json')); json(res, 200, { version }); if (version !== U.VERSION) U.handover(); } catch (e) { console.error('update:', e.message); json(res, 409, { error: e.message }); } finally { updating = false; }
+      return;
+    }
     if (p === '/listen' && req.method === 'GET') { // like api/listen, for every video
       if (everyone.res) json(everyone.res, 200, { replaced: true });
       everyone.res = res; everyone.heard = Date.now(); if (!u.searchParams.has('again')) for (const o of open.values()) o.idle();

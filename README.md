@@ -21,7 +21,11 @@ Then start a new Claude Code chat and say one of these:
 
 You need Node 18 or newer and ffmpeg (`brew install ffmpeg` on a Mac). Automatic captions also need [uv](https://docs.astral.sh/uv/) and download a speech model once, about 480 MB. If something is missing, Claude tells you what.
 
-To get a newer version later: `claude plugin marketplace update montuno`, then `claude plugin update montuno@montuno`.
+## Updates
+
+When a new version is out, an **Update** button appears at the top of the editor. It says what is new, and one press installs it. Your videos, brand and keys stay as they are. The new version is tried out on your computer first. If it does not start, you keep the one you have.
+
+You can also tell Claude *"Update Montuno"*. By hand it takes two commands: `claude plugin marketplace update montuno`, then `claude plugin update montuno@montuno`. Every change is in the [list of versions](CHANGELOG.md).
 
 ## What you get
 
@@ -47,12 +51,13 @@ To get a newer version later: `claude plugin marketplace update montuno`, then `
 - **Nothing opens, or a video will not load.** Ask Claude to "run the Montuno doctor". It lists what is missing and how to get it.
 - **"Port 4777 is used by another program".** Set `TIMELINE_PORT` to another number, such as 4778.
 - **Captions fail.** They need uv, and an internet connection the first time.
+- **An update does not work.** The window says why, and nothing changes. Try again later, or use the two commands under Updates.
 - **Anything else.** [Open an issue](https://github.com/surajmoon6/montuno/issues) and say what you did and what you saw.
 
 ## Good to know
 
 - Everything is a folder on your computer: `~/Movies/Montuno/<video>/` (`~/Videos` on Windows and Linux). Your originals are copied, never changed.
-- The editor only answers to your own computer. Video files are not uploaded. Claude sees the frames and words it looks at, as with any file in a chat, and some typefaces load from Google Fonts. The [privacy note](PRIVACY.md) has the full list.
+- The editor only answers to your own computer. Video files are not uploaded. Claude sees the frames and words it looks at, as with any file in a chat, and some typefaces load from Google Fonts. Once a day the editor looks on GitHub for a new version; you can switch that off. The [privacy note](PRIVACY.md) has the full list.
 - Tested on macOS. Windows and Linux paths are in the code but not tested yet.
 - To remove it: `claude plugin uninstall montuno@montuno`. Your videos stay in their folder.
 - Not included: speed changes, keyframe curves, colour controls, selecting several clips.

@@ -10,24 +10,23 @@
 // timeline.js suggest "Video name" ideas.json | -                     up to 6 ideas shown as cards: [{title, why, prompt, uses?}]
 // timeline.js tools list.json | -                                     the skills and connectors this chat can use for video: [{name, what}]
 // timeline.js brand                                                   the user's saved colours, font and logo
+// timeline.js update                                                  installs the newest version, when the user asks for it
 // timeline.js list | stop | doctor | demo
 const { spawn, spawnSync } = require('child_process'), fs = require('fs'), path = require('path'), os = require('os'), { isVoice, cleanName } = require('./shared.js');
-const PORT = +process.env.TIMELINE_PORT || 4777, base = `http://localhost:${PORT}`;
+const U = require('./update.js'), { PORT, VERSION, ping } = U, now = U.newest().dir;
+if (now !== __dirname) try { return require(path.join(now, 'timeline.js')); } catch (e) { console.error(`note: the newer version could not be used (${e.message})`); } // this chat started before an update
+const base = `http://127.0.0.1:${PORT}`; // not "localhost": older Node versions look for that at another address first
 const OURS = ['montuno'];
-const ping = () => fetch(base + '/ping').then(r => r.json()).catch(() => null);
 const OK = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp)$/i;
 async function up() {
   let p = await ping();
-  if (!p) {
-    const log = path.join(os.tmpdir(), 'montuno.log'), fd = fs.openSync(log, 'a');
-    spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: ['ignore', fd, fd], cwd: os.homedir() }).unref();
-    for (let i = 0; i < 40 && !p; i++) { await new Promise(r => setTimeout(r, 150)); p = await ping(); }
-    if (!p) throw Error(`The server did not start. Log: ${log}`);
-  }
+  if (p?.version && !p.busy && U.newer(VERSION, p.version)) p = await U.swap(p); // an editor from before an update is still open
+  if (!p) { U.launch(__dirname); p = await U.answer(PORT); if (!p) throw Error(`The server did not start. Log: ${U.LOG}`); }
   if (!OURS.includes(p.app)) throw Error(`Port ${PORT} is used by another program. Set TIMELINE_PORT to another number`);
   return p;
 }
 const J = async (u, o) => { const r = await fetch(u, o), d = await r.json(); if (!r.ok) throw Error(d.error || `Request failed (${r.status})`); return d; };
+const apiOf = d => base + new URL(d.url).pathname + 'api';
 async function ready(url) { for (;;) { const m = await J(url + '/media'); if (!m.some(x => x.status === 'preparing')) return m; await new Promise(r => setTimeout(r, 500)); } }
 async function speech(name, args) {
   let lang = 'en'; const i = args.indexOf('--lang'); if (i >= 0) lang = args.splice(i, 2)[1] || 'en';
@@ -57,7 +56,7 @@ async function show(name) {
 async function listen(name) {
   const url = name ? await at(name) : base; let again = '', lost = 0;
   for (;;) {
-    let r; try { r = await J(url + '/listen' + again); lost = 0; } catch { if (++lost > 5) return console.log('The editor was closed. Nothing to do.'); await new Promise(r => setTimeout(r, 1000)); continue; }
+    let r; try { r = await J(url + '/listen' + again); lost = 0; } catch { if (++lost > 15) return console.log('The editor was closed. Nothing to do.'); await new Promise(r => setTimeout(r, 1000)); continue; }
     again = '?again'; if (r.replaced) return console.log('Another chat is listening now. Nothing to do.');
     if (r.messages.length) { console.log(`Typed by the user in the editor for "${r.video}":`); for (const m of r.messages) console.log(`\n${m.text}\n(red line at ${m.playhead} s${m.clip ? `, selected clip ${m.clip.id}: ${JSON.stringify(m.clip.shows)}` : ', nothing selected'})`); return; }
   }
@@ -96,6 +95,7 @@ function doctor() {
   const how = { ffmpeg: { darwin: 'brew install ffmpeg', win32: 'winget install Gyan.FFmpeg' }[sys] || 'sudo apt install ffmpeg', uv: { darwin: 'brew install uv', win32: 'winget install astral-sh.uv' }[sys] || 'see https://docs.astral.sh/uv' };
   let bad = 0; const say = (ok, t, fix, need = true) => { if (!ok && need) bad++; console.log(`${ok ? 'ok      ' : need ? 'MISSING ' : 'optional'} ${t}${ok ? '' : '  ->  ' + fix}`); };
   say(+process.versions.node.split('.')[0] >= 18, `Node ${process.versions.node}`, 'version 18 or newer is needed: https://nodejs.org');
+  if (VERSION) say(true, `Montuno ${VERSION}`);
   const enc = run('ffmpeg', ['-hide_banner', '-encoders']); say(enc !== null, 'ffmpeg', how.ffmpeg); say(run('ffprobe', ['-version']) !== null, 'ffprobe', how.ffmpeg);
   if (enc) for (const e of ['libx264', 'libvpx-vp9', 'libopus', 'aac']) say(enc.includes(e), 'ffmpeg with ' + e, 'install a full build: ' + how.ffmpeg);
   say(run('uv', ['--version']) !== null, 'uv, for automatic captions', how.uv, false);
@@ -106,9 +106,12 @@ function doctor() {
   const [cmd, name, ...src] = process.argv.slice(2);
   if (cmd === 'doctor') return doctor();
   if (cmd === 'demo') { await up(); const d = await J(base + '/projects', { method: 'POST', body: JSON.stringify({ name: 'Demo reel' }) }), from = path.join(__dirname, 'demo');
-    if (d.created) { for (const f of fs.readdirSync(from).filter(f => OK.test(f) && f !== 'poster.jpg')) fs.copyFileSync(path.join(from, f), path.join(d.folder, 'media', f)); fs.copyFileSync(path.join(from, 'poster.jpg'), path.join(d.folder, '.cache', 'poster.jpg')); await new Promise(r => setTimeout(r, 700)); await ready(d.url + 'api'); fs.copyFileSync(path.join(from, 'project.json'), path.join(d.folder, 'project.json')); }
+    if (d.created) { for (const f of fs.readdirSync(from).filter(f => OK.test(f) && f !== 'poster.jpg')) fs.copyFileSync(path.join(from, f), path.join(d.folder, 'media', f)); fs.copyFileSync(path.join(from, 'poster.jpg'), path.join(d.folder, '.cache', 'poster.jpg')); await new Promise(r => setTimeout(r, 700)); await ready(apiOf(d)); fs.copyFileSync(path.join(from, 'project.json'), path.join(d.folder, 'project.json')); }
     return console.log(`${d.created ? 'created' : 'opened'}: ${d.name}\nfolder: ${d.folder}\nurl: ${d.url}`); }
   if (cmd === 'stop') { const p = await ping(); if (OURS.includes(p?.app)) process.kill(p.pid); return console.log(p ? 'Stopped' : 'Not running'); }
+  if (cmd === 'update') { const p = await up(), n = await U.install(path.join(p.home, '.update.json')); if (n.version === VERSION) return console.log(`You have the newest version, ${VERSION}.`);
+    const q = p.busy ? (U.handover(), p) : await U.swap(await ping()); // an export may finish first
+    return console.log(`Montuno ${n.version} is installed (it was ${VERSION}). Videos, brand and keys are as they were.${q?.version === n.version ? '' : ' The open editor changes to it as soon as it is free.'}\n${n.news.length ? 'What is new:\n' + n.news.map(l => '- ' + l).join('\n') + '\n' : ''}This chat keeps working. A new chat also gets the newest instructions.`); }
   const input = f => JSON.parse(fs.readFileSync(!f || f === '-' ? 0 : f, 'utf8'));
   if (cmd === 'brand') { await up(); return console.log(JSON.stringify(await J(base + '/brand'))); }
   if (cmd === 'tools') { await up(); await J(base + '/tools', { method: 'PUT', body: JSON.stringify({ tools: input(name) }) }); return console.log('done'); }
@@ -123,7 +126,7 @@ function doctor() {
     const r = await post('/edit', { note, ops: JSON.parse(fs.readFileSync(!src[0] || src[0] === '-' ? 0 : src[0], 'utf8')) }); return console.log(`done, changed: ${r.touched.join(', ') || 'tracks or frame'}${(r.notes || []).map(n => '\nnote: ' + n).join('')}`); }
   if (cmd === 'captions' && name) { await up(); return captions(name, src); }
   if (cmd === 'words' && name) { await up(); for (const [file, l] of (await speech(name, src)).words) { console.log('# ' + file); for (const w of l) console.log(w.start.toFixed(2), w.end.toFixed(2), w.word); } return; }
-  if (cmd !== 'open' || !name) { console.log('usage: timeline.js open|show|edit|look|listen|say|suggest|captions|words "Video name" [files...] | tools | brand | list | stop | doctor | demo'); process.exit(1); }
+  if (cmd !== 'open' || !name) { console.log('usage: timeline.js open|show|edit|look|listen|say|suggest|captions|words "Video name" [files...] | tools | brand | list | stop | doctor | demo | update'); process.exit(1); }
   await up();
   const fi = src.indexOf('--from'), from = fi >= 0 ? src.splice(fi, 2)[1] : ''; // start as a copy of another video
   const r = await fetch(base + '/projects', { method: 'POST', body: JSON.stringify({ name, ...(from ? { from } : {}) }) }), d = await r.json();
@@ -137,6 +140,7 @@ function doctor() {
     console.log('added:', path.basename(s));
   }
   await new Promise(r => setTimeout(r, 700)); // let the server notice new files
-  for (const m of await ready(d.url + 'api')) console.log(`media: ${m.name} | ${m.kind}${m.duration ? ' ' + m.duration.toFixed(2) + 's' : ''}${m.hasAudio ? ' sound' : ''}${m.error ? ' | COULD NOT READ: ' + m.error : ''}`);
+  for (const m of await ready(apiOf(d))) console.log(`media: ${m.name} | ${m.kind}${m.duration ? ' ' + m.duration.toFixed(2) + 's' : ''}${m.hasAudio ? ' sound' : ''}${m.error ? ' | COULD NOT READ: ' + m.error : ''}`);
   console.log(`${d.created ? 'created' : 'opened'}: ${d.name}\nfolder: ${d.folder}\nurl: ${d.url}`);
+  const u = await J(base + '/update?known').catch(() => null); if (u?.latest) console.log(`note: Montuno ${u.latest} is out, this is ${u.version}. Tell the user once: the Update button at the top of the editor installs it.`);
 })().catch(e => { console.error(e.message); process.exit(1); });
