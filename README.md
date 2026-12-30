@@ -4,7 +4,7 @@
 
 ![The Montuno editor](docs/editor.jpg)
 
-**[See it and try a small copy](https://montuno-editor.vercel.app)**, or [watch the 34 second film](docs/launch-film.mp4). It was made in Montuno: 56 clips on 7 tracks. Free and open source.
+**[See it and try a small copy](https://montuno-editor.vercel.app)**, or [watch the 34 second film](https://montuno-editor.vercel.app/launch-film.mp4). It was made in Montuno: 56 clips on 7 tracks. Free and open source.
 
 ## Install
 
