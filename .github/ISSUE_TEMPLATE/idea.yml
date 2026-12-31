@@ -1,0 +1,14 @@
+name: An idea
+description: Something the next update could bring.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Everything here is public, so leave private details out. You can [send it privately](https://montuno-editor.vercel.app/#help) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What should the next update bring?
+      description: Say what you are making, and what gets in the way today.
+    validations:
+      required: true

@@ -1,0 +1,13 @@
+name: A question
+description: Ask how something works, or whether it can do what you need.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: Everything here is public, so leave private details out. You can [send it privately](https://montuno-editor.vercel.app/#help) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to know?
+    validations:
+      required: true

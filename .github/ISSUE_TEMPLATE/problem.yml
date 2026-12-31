@@ -1,0 +1,24 @@
+name: A problem
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Everything here is public, so leave private details out. You can [send it privately](https://montuno-editor.vercel.app/#help) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: Paste any message you saw. A picture of the screen helps too.
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Your computer
+      placeholder: Mac, Windows or Linux
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What the Montuno doctor says
+      description: Ask Claude to "run the Montuno doctor" and paste the answer here.

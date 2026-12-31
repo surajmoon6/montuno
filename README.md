@@ -52,7 +52,7 @@ You can also tell Claude *"Update Montuno"*. By hand it takes two commands: `cla
 - **"Port 4777 is used by another program".** Set `TIMELINE_PORT` to another number, such as 4778.
 - **Captions fail.** They need uv, and an internet connection the first time.
 - **An update does not work.** The window says why, and nothing changes. Try again later, or use the two commands under Updates.
-- **Anything else.** [Open an issue](https://github.com/surajmoon6/montuno/issues) and say what you did and what you saw.
+- **Anything else, or an idea for an update.** Send it with [the help form](https://montuno-editor.vercel.app/#help). It is private and needs no account. Or [open an issue](https://github.com/surajmoon6/montuno/issues/new/choose), which is public. Say what you did and what you saw.
 
 ## Good to know
 
