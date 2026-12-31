@@ -186,7 +186,7 @@ const os=navigator.userAgentData?.platform||navigator.platform||'';if(!/Android/
 const start=()=>{const t=hf.message.value.trim().replace(/\s+/g,' ');return t.length>70?t.slice(0,70).replace(/\s\S*$/,'')+'...':t};let far=false,busy=false;
 // the words go along to GitHub in the link. Its sign-in page refuses very long ones, so those are copied instead
 function fit(){const kind=hf.kind.value,bug=kind==='problem',link=o=>'https://github.com/surajmoon6/montuno/issues/new?'+new URLSearchParams({template:kind+'.yml',title:start(),...o}),pc=bug?{computer:hf.computer.value}:{},full=link({what:hf.message.value.trim(),...pc});
-  $('h-ask').textContent=ASK[kind];$('h-tip').hidden=$('h-pc').hidden=!bug;hf.message.setAttribute('aria-describedby',bug?'h-tip':'');far=encodeURIComponent(full).length>6000;$('h-git').href=far?link(pc):full}
+  $('h-ask').textContent=ASK[kind];$('h-tip').hidden=$('h-pc').hidden=!bug;hf.message.setAttribute('aria-describedby',bug?'h-tip':'');far=encodeURIComponent(full).length>6000;$('h-git').href=far?link({what:'Your message was too long to bring along. Paste it here, in place of this line.',...pc}):full}
 hf.oninput=()=>{$('h-said').textContent='';fit()};fit();
 $('h-git').onclick=()=>{if(far)navigator.clipboard.writeText(hf.message.value).then(()=>$('h-said').textContent='Your message is long, so it was copied. Paste it on the GitHub page.',()=>$('h-said').textContent='Your message is too long for the link. Copy it from here and paste it on the GitHub page.')};
 hf.onsubmit=async e=>{e.preventDefault();hf.message.value=hf.message.value.trim();if(busy||!hf.reportValidity())return;busy=true;$('h-send').textContent='Sending';$('h-said').textContent='';
