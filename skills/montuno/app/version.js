@@ -5,7 +5,7 @@
 #upd{display:inline-flex;align-items:center;gap:7px;margin-left:auto;padding:9px 14px;border:0;border-radius:7px;background:#f3f0ec;color:#17131a;font:700 13px/1.25 Figtree,-apple-system,system-ui,sans-serif;white-space:nowrap;cursor:pointer;animation:updIn .5s cubic-bezier(.2,.8,.2,1)}#upd:hover{background:#fff}#upd:focus-visible{outline:2px solid #ff8a3d;outline-offset:3px}#upd svg{flex:none;width:16px;height:16px}
 @keyframes updIn{from{opacity:0;transform:translateY(-8px)}}
 #updW{box-sizing:border-box;width:min(480px,92vw);max-height:86vh;overflow:auto;padding:28px;border:1px solid #ffffff1f;border-radius:12px;background:#212024;color:#f3f0ec;font:500 15px/1.5 Figtree,-apple-system,system-ui,sans-serif;text-align:left;box-shadow:0 30px 90px #000d}#updW::backdrop{background:#000a}
-#updW h1{margin:0 0 10px;font:800 24px/1.15 "Archivo Wide",Figtree,sans-serif;font-stretch:118%;letter-spacing:-.01em}#updW h2{margin:20px 0 8px;font:700 15px/1.3 Figtree,-apple-system,system-ui,sans-serif;letter-spacing:0}#updW p{margin:0;color:#c9c3cc}#updW ul{margin:0;padding:0 0 0 18px}#updW li{margin:0 0 6px}#updW li::marker{color:#ff8a3d}
+#updW h1{margin:0 0 10px;font:800 24px/1.15 "Archivo Wide",Figtree,sans-serif;font-stretch:118%;letter-spacing:-.01em}#updW h2{margin:20px 0 8px;font:700 15px/1.3 Figtree,-apple-system,system-ui,sans-serif;letter-spacing:0}#updW p{margin:0;color:#c9c3cc}#updW ul,#updW ol{margin:0;padding:0 0 0 20px}#updW a{color:#ffb07a}#updW li b{color:#fff}#updW li{margin:0 0 6px}#updW li::marker{color:#ff8a3d}
 #updW .bad{margin-top:14px;padding:11px 13px;border-radius:8px;background:#ff5a4a24;color:#ffc9c1}
 #updW .row{position:sticky;bottom:-28px;display:flex;flex-wrap:wrap;gap:8px;margin:10px -28px -28px;padding:12px 28px 28px;background:#212024}#updW button{padding:11px 18px;border:0;border-radius:7px;background:#3a383f;color:#f3f0ec;font:700 14px/1.25 Figtree,-apple-system,system-ui,sans-serif;cursor:pointer}#updW button:hover{background:#48454e}#updW .main{background:#ff8a3d;color:#17131a}#updW .main:hover{background:#ffa768}#updW :focus-visible{outline:2px solid #fff;outline-offset:2px}
 #updW .bar{height:6px;margin-top:22px;border-radius:3px;background:#ffffff1c;overflow:hidden}#updW .bar::after{content:"";display:block;width:34%;height:100%;border-radius:3px;background:#ff8a3d;animation:updBar 1.1s ease-in-out infinite alternate}@keyframes updBar{to{transform:translateX(194%)}}
@@ -22,13 +22,17 @@
   win.addEventListener('keydown', e => e.stopPropagation()); // the editor's shortcuts stay quiet
 
   function show(now, error) {
-    state = now; const done = now === 'done', work = now === 'work', later = now === 'later', news = done ? d.since : later ? [] : d.news, row = make('div', { className: 'row' }), btn = (t, f, main) => row.append(make('button', { type: 'button', textContent: t, className: main ? 'main' : '', onclick: f })), close = () => win.close();
-    if (done || later) btn('Continue', close, true); else if (!work) { btn(error ? 'Try again' : 'Update now', go, true); btn('Later', close); }
+    state = now; const done = now === 'done', work = now === 'work', later = now === 'later', news = done ? d.since : later ? [] : d.news, row = make('div', { className: 'row' }), own = d.account && now === 'ready', step = (...k) => make('li', {}, ...k.map((t, i) => i % 2 ? make('b', { textContent: t }) : t)), btn = (t, f, main) => row.append(make('button', { type: 'button', textContent: t, className: main ? 'main' : '', onclick: f })), close = () => win.close();
+    if (done || later || own) btn(own ? 'Got it' : 'Continue', close, true); else if (!work) { btn(error ? 'Try again' : 'Update now', go, true); btn('Later', close); }
     win.replaceChildren(
       make('h1', { id: 'updT', textContent: done ? `You now have Montuno ${d.version}` : later ? `Montuno ${d.latest} is installed` : work ? `Updating to ${d.latest}` : `Montuno ${d.latest} is ready` }),
       make('p', { textContent: done ? 'Your videos, brand and shortcut keys are as you left them. Start a new Claude chat when you can, so Claude knows what is new too.' : later ? 'It starts the next time you open Montuno. Until then you can keep working here.' : work ? 'Claude Code is getting the new version. This usually takes less than a minute, then the page opens again by itself.' : `You have ${d.version}. Your videos, brand and shortcut keys stay as they are.` }),
       ...(error ? [make('p', { className: 'bad', role: 'alert', textContent: error + '.' })] : []),
       ...(news.length && !work && !error ? [make('h2', { textContent: "What's new" }), make('ul', {}, ...news.map(t => make('li', { textContent: t })))] : []),
+      ...(own ? [make('h2', { textContent: 'How to get it' }), make('ol', {}, // added on the Claude account: the new version comes from there
+        make('li', {}, 'In Claude, open ', make('b', { textContent: 'Customize' }), ', then ', make('b', { textContent: 'Plugins' }), '. In a browser that is ', make('a', { href: 'https://claude.ai/customize/plugins', target: '_blank', rel: 'noopener', textContent: 'claude.ai/customize/plugins' }), '.'),
+        step('Choose ', 'Check for updates', '. With ', 'Sync automatically', ' the next ones come by themselves.'),
+        step('Start a new chat and say: ', 'Open my Montuno editor', '.'))] : []),
       work ? make('div', { className: 'bar', role: 'progressbar', ariaLabel: 'Updating' }) : row);
     if (!win.isConnected) document.body.append(win); if (!win.open) win.showModal();
   }

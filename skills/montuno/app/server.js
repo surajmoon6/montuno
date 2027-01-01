@@ -424,7 +424,7 @@ open.set(NAME, ctx); return ctx;
 /* ---------- server ---------- */
 const videoOf = n => { const x = cleanName(n).toLowerCase(); return listProjects().find(v => v.name.toLowerCase() === x); }, tellAll = type => { for (const o of open.values()) o.tell(type); };
 const styleOf = n => { const t = shelf.find(n), v = !t && videoOf(n); return t ? { name: t, project: shelf.project(t) } : v && { name: v.name, project: openProject(v.name).now() }; };
-let lastUse = Date.now(), updating = false; const exportsRun = () => [...open.values()].some(o => o.exporting());
+let lastUse = Date.now(), updating = false, moved = false; const exportsRun = () => [...open.values()].some(o => o.exporting());
 http.createServer(async (req, res) => {
   try {
     // Only this computer's own editor page may talk to the server.
@@ -438,6 +438,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/fonts/') && req.method === 'GET') return file(req, res, path.join(__dirname, 'fonts'), p.slice(7));
     if (['/shared.js', '/build.js', '/studio.js', '/scenes.js', '/shelf.js', '/version.js', '/look.css'].includes(p) && req.method === 'GET') return file(req, res, __dirname, p.slice(1));
     if (p === '/ping') return json(res, 200, { app: 'montuno', version: U.VERSION, home: HOME, pid: process.pid, dir: __dirname, busy: exportsRun() });
+    if (p === '/update' && req.method === 'GET' && !moved && U.replaced()) { moved = true; U.handover(); } // Claude has put a newer version in this folder: change over to it
     if (p === '/update' && req.method === 'GET') return json(res, 200, await U.check(own('.update.json'), u.searchParams.has('known') ? false : undefined));
     if (p === '/update' && req.method === 'POST') { // the Update button in the editor, or its "what is new" was read
       if ((await body(req)).seen) { U.seen(own('.update.json')); return json(res, 200, {}); }

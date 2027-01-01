@@ -23,6 +23,7 @@ put `TIMELINE_PORT=4778` in front of every command; `TIMELINE_HOME` moves the vi
 
 Updates: when a newer version is out, `T open` prints a note and the editor shows an Update button at the top. Mention it once. Run `T update` only when the user
 asks for the update: it installs the new version through Claude Code, changes the open editor over and prints what is new. If it fails, the version they have keeps running; pass on the reason.
+Montuno can also be added on the user's Claude account. Then Claude brings new versions, and both commands say where the user asks for one.
 
 ## Open a video
 
