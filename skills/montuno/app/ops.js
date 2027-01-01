@@ -1,8 +1,9 @@
 // Claude's edits: a list of small changes, checked and applied together to the newest version of the timeline.
+const { clean } = require('./making.js');
 const NUM = ['start', 'dur', 'in', 'x', 'y', 'size', 'scale', 'volume', 'fadeIn', 'fadeOut', 'motionDur', 'transDur', 'leading', 'spacing', 'radius'];
 const ONE = { fit: ['cover', 'contain', 'original'], align: ['left', 'center'], anim: ['none', 'rise', 'highlight'], drift: ['in', 'out'],
   motionIn: ['fade', 'up', 'down', 'left', 'right', 'zoom', 'pop'], motionOut: ['fade', 'up', 'down', 'left', 'right', 'zoom', 'pop'], trans: ['dissolve', 'left', 'up', 'push', 'zoom', 'black'] };
-const FLAG = ['bg', 'shadow', 'italic', 'accentItalic', 'dip', 'wrap'], COLOR = ['color', 'accent', 'bgColor', 'badgeColor'], REST = ['id', 'track', 'media', 'label', 'text', 'font', 'weight', 'badge', 'times'];
+const FLAG = ['bg', 'shadow', 'italic', 'accentItalic', 'dip', 'wrap'], COLOR = ['color', 'accent', 'bgColor', 'badgeColor'], REST = ['id', 'track', 'media', 'label', 'text', 'font', 'weight', 'badge', 'times', 'making'];
 const FONTS = ['', 'Archivo', 'Archivo Wide', 'Archivo Narrow', 'DM Serif Display', 'Figtree', 'Poppins', 'Playfair Display', 'Tiro Devanagari Hindi'];
 const KNOWN = [...NUM, ...Object.keys(ONE), ...FLAG, ...COLOR, ...REST];
 // says no to a value the editor cannot draw, instead of keeping it and failing at the export
@@ -24,12 +25,14 @@ function apply(project, ops, media) {
   const clip = k => { const c = p.clips.find(c => c.id === k); if (!c) throw Error(`no clip "${k}"`); return c; };
   const free = c => { const t = track(c.track); if (t.lock) throw Error(`track "${t.name}" is locked by the user`); return c; };
   const tidy = c => { c.start = fr(c.start); c.dur = Math.max(1 / p.fps, fr(c.dur)); touched.add(c.id); };
+  // a scene that is still being made (making.js). Made again, only pictures newer than the version in use count
+  const make = c => { if (c.making) { c.making = clean(c.making, c, track(c.track).kind, media(c.media)?.placed); c.media ??= ''; c.label ||= c.media ? '' : (c.making.file || '').split(/[\\/]/).pop().replace(/\.\w+$/, '') || 'New scene'; if (!c.label) delete c.label; } };
   const put = (o, props) => { for (const [k, v] of Object.entries(props)) if (v === null) delete o[k]; else o[k] = v; };
   ops.forEach((op, i) => { try {
     const { do: what, ...a } = op; if (what === 'add' || what === 'set') { const { newTrack, ...o } = a; props(o, notes); }
     if (what === 'add') { const { newTrack, ...c } = a; if (newTrack) throw Error('add the track first'); c.track = track(c.track).id; if (c.id && used.has(c.id)) throw Error(`id "${c.id}" is taken`); c.id ? used.add(c.id) : c.id = id('k');
-      if (!Number.isFinite(c.start) || !Number.isFinite(c.dur)) throw Error('start and dur are needed'); p.clips.push(free(c)); tidy(c); }
-    else if (what === 'set') { const { id: k, ...rest } = a, c = free(clip(k)); if (rest.track !== undefined) rest.track = track(rest.track).id; put(c, rest); free(c); tidy(c); }
+      if (!Number.isFinite(c.start) || !Number.isFinite(c.dur)) throw Error('start and dur are needed'); p.clips.push(free(c)); tidy(c); make(c); }
+    else if (what === 'set') { const { id: k, ...rest } = a, c = free(clip(k)); if (rest.track !== undefined) rest.track = track(rest.track).id; put(c, rest); if (rest.media && !rest.making) delete c.making; free(c); tidy(c); if (rest.making) make(c); else if (c.making && !c.media && (c.in || 0) + c.dur > c.making.dur) c.making = { ...c.making, dur: +((c.in || 0) + c.dur).toFixed(3) }; }
     else if (what === 'split') { const c = free(clip(a.id)), t = fr(a.at); if (t <= c.start + near || t >= end(c) - near) throw Error('the split point is outside the clip');
       const r = { ...clone(c), id: a.newId && !used.has(a.newId) ? a.newId : id('k'), start: t, dur: end(c) - t, in: (c.in || 0) + t - c.start, fadeIn: 0 }; used.add(r.id); delete r.trans; delete r.motionIn; delete c.motionOut; if (c.times) { const n = t - c.start; r.times = c.times.map(x => +(x - n).toFixed(3)); }
       c.dur = t - c.start; c.fadeOut = 0; p.clips.push(r); tidy(c); tidy(r); }
@@ -45,8 +48,8 @@ function apply(project, ops, media) {
     else throw Error(`unknown change "${what}": use add, set, split, remove, track or frame`);
   } catch (e) { throw Error(`change ${i + 1}: ${e.message}`); } });
   for (const c of p.clips) if (touched.has(c.id)) {
-    const t = track(c.track);
-    if (t.kind !== 'text') { const m = media(c.media); if (!m) throw Error(`clip ${c.id}: there is no file "${c.media}" in this video`); if (m.status === 'error') throw Error(`clip ${c.id}: "${c.media}" could not be read, so it cannot be used`);
+    const t = track(c.track); if (t.kind === 'text' && !c.accent && /\*[^\s*](?:[^*\n]*[^\s*])?\*/.test(c.text || '')) c.accent = '#ffb23e'; // *words* need a colour, or the stars would show
+    if (t.kind !== 'text' && (c.media || !c.making)) { const m = media(c.media); if (!m) throw Error(c.media ? `clip ${c.id}: there is no file "${c.media}" in this video` : `clip ${c.id}: it needs "media", or "making" while its file is still being made`); if (m.status === 'error') throw Error(`clip ${c.id}: "${c.media}" could not be read, so it cannot be used`);
       if ((m.kind === 'audio') !== (t.kind === 'audio')) throw Error(`clip ${c.id}: "${c.media}" does not belong on a ${t.kind} track`);
       if (m.duration && (c.in || 0) + c.dur > m.duration + 0.05) throw Error(`clip ${c.id}: runs past the end of "${c.media}", which is ${m.duration.toFixed(2)} s long`); }
     const o = p.clips.find(o => o !== c && o.track === c.track && o.start < end(c) - near && end(o) > c.start + near);

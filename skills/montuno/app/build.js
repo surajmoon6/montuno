@@ -11,17 +11,18 @@ const Build = (() => {
     const t = p.tracks.find(t => t.id === c.track) || {};
     if (t.kind === 'text') return c.times || /caption|subtitle/i.test(t.name) ? 'caption' : /label/i.test(t.name) ? 'label' : 'title';
     if (t.kind === 'audio') return Shared.isVoice(t) ? 'voice clip' : /music|song/i.test(t.name) || c.dur > 15 ? 'music clip' : 'sound';
-    return M.get(c.media)?.kind === 'image' ? 'picture' : 'video clip';
+    return c.making && !c.media ? 'scene' : M.get(c.media)?.kind === 'image' ? 'picture' : 'video clip';
   }
   const list = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l.at(-1);
   function diff(a, b) { const A = new Map(a.clips.map(c => [c.id, c])), B = new Set(b.clips.map(c => c.id)); return { add: b.clips.filter(c => !A.has(c.id)), mod: b.clips.filter(c => A.has(c.id) && !same(A.get(c.id), c)), gone: a.clips.filter(c => !B.has(c.id)), A }; }
   function describe(a, b) {
     const { add, mod, gone, A } = diff(a, b), r = [];
     if (add.length === 1 && mod.length === 1 && add[0].media && add[0].media === mod[0].media && add[0].track === mod[0].track && mod[0].dur < A.get(mod[0].id).dur) return `Split ${nm(mod[0])}`;
-    if (add.length === 1) r.push(`Added the ${family(add[0], b)} ${nm(add[0])}`);
+    if (add.length && add.every(c => c.making && !c.media)) r.push(add.length > 1 ? `Planned ${add.length} scenes` : `Planned the scene ${nm(add[0])}`);
+    else if (add.length === 1) r.push(`Added the ${family(add[0], b)} ${nm(add[0])}`);
     else if (add.length) { const n = new Map(); for (const c of add) { const f = family(c, b); n.set(f, (n.get(f) || 0) + 1); } r.push('Added ' + list([...n].map(([f, k]) => k > 1 ? `${k} ${f}s` : `a ${f}`))); }
     if (mod.length === 1) { const c = mod[0], o = A.get(c.id), d = k => !same(c[k], o[k]);
-      r.push(d('text') ? `Changed the words to ${nm(c)}` : d('media') ? `Swapped in ${nm(c)}` : d('dur') || d('in') ? `Trimmed ${nm(c)}` : d('start') || d('track') ? `Moved ${nm(c)}` : d('volume') || d('dip') ? `Set the volume of ${nm(c)}` : d('trans') || d('motionIn') || d('motionOut') || d('drift') || d('anim') ? `Changed the motion of ${nm(c)}` : `Changed the look of ${nm(c)}`); }
+      r.push(d('text') ? `Changed the words to ${nm(c)}` : d('media') ? `${o.media ? 'Swapped in' : 'Finished'} ${nm(c)}` : c.making && !o.making ? `Started ${nm(c)} again` : d('dur') || d('in') ? `Trimmed ${nm(c)}` : d('start') || d('track') ? `Moved ${nm(c)}` : d('volume') || d('dip') ? `Set the volume of ${nm(c)}` : d('trans') || d('motionIn') || d('motionOut') || d('drift') || d('anim') ? `Changed the motion of ${nm(c)}` : `Changed the look of ${nm(c)}`); }
     else if (mod.length) r.push(`Changed ${mod.length} pieces`);
     if (gone.length) r.push(gone.length === 1 ? `Removed ${nm(gone[0])}` : `Removed ${gone.length} pieces`);
     if (!r.length) { const t = b.tracks.find(t => { const o = a.tracks.find(o => o.id === t.id); return o && !same(o, t); }), o = t && a.tracks.find(o => o.id === t.id);
@@ -32,7 +33,7 @@ const Build = (() => {
   }
 
   /* ---------- the plan: one beat for each thing that happened ---------- */
-  const ORDER = ['voice clip', 'music clip', 'video clip', 'picture', 'title', 'label', 'caption', 'sound'];
+  const ORDER = ['voice clip', 'music clip', 'video clip', 'scene', 'picture', 'title', 'label', 'caption', 'sound'];
   // Many pieces at once: section by section through the video, and by kind inside each section.
   function sections(a, b, clips) {
     const L = Math.max(1, lenOf(b)), n = Math.min(12, Math.max(1, Math.round(L / 5))), g = new Map();
@@ -77,7 +78,7 @@ const Build = (() => {
   let lock = Promise.resolve(); const alone = fn => { const r = lock.then(fn); lock = r.catch(() => {}); return r; };
   const snap = (p, t, big) => alone(async () => {
     await using(p, t, fonts);
-    for (let i = 0; i < 50; i++) { if (using(p, t, () => { sync(); return [...players].every(([k, x]) => { const c = get(k), e = x.e; return !c || T < c.start || T >= end(c) || e.complete || e.error || (e.readyState >= 2 && !e.seeking); }); }) && i) break; await wait(25); }
+    for (let i = 0; i < 50; i++) { if (using(p, t, () => { sync(); return Scenes.ready(T) && [...players].every(([k, x]) => { const c = get(k), e = x.e; return !c || T < c.start || T >= end(c) || e.complete || e.error || (e.readyState >= 2 && !e.seeking); }); }) && i) break; await wait(25); }
     const k = Math.min(1, big / Math.max(p.width, p.height)), o = el('canvas', { width: Math.round(p.width * k), height: Math.round(p.height * k) });
     using(p, t, () => { if (cv.width !== p.width || cv.height !== p.height) { cv.width = p.width; cv.height = p.height; } draw(); o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height); }); return o;
   });
@@ -235,7 +236,7 @@ const Build = (() => {
   make.onclick = reel;
   function told(d) { // progress from the server
     if (d.pct != null) { if (making) bar(d.pct, `Making it ${d.pct}%`); return; } if (d.error) { if (making) idle('The reel could not be made: ' + d.error); return say('The reel could not be made: ' + d.error, true); }
-    if (d.done) { const a = () => el('a', { href: 'exports/' + encodeURIComponent(d.done), target: '_blank', textContent: 'open it' }); if (making) idle(); out.replaceChildren('Your reel is ready: ', a(), '. It is in the exports folder of this video.'); if (!open) { say('Your reel is ready: ', false, true); $('msg').append(a()); sayT = setTimeout(() => $('msg').className = '', 30000); } }
+    if (d.done) { const a = () => el('a', { href: addr('exports/' + encodeURIComponent(d.done)), target: '_blank', textContent: 'open it' }); if (making) idle(); out.replaceChildren('Your reel is ready: ', a(), window.Web ? '. Press it to save the file.' : '. It is in the exports folder of this video.'); if (!open) { say('Your reel is ready: ', false, true); $('msg').append(a()); sayT = setTimeout(() => $('msg').className = '', 30000); } }
   }
   B.onclick = show;
   return { show, told, describe, alone, get open() { return open; }, get plan() { return plan; }, get tau() { return tau; }, get phase() { return phase; }, makePlan, pace };

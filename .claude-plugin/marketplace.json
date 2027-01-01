@@ -1,12 +1,12 @@
 {
   "name": "montuno",
-  "description": "Montuno, a video editing timeline for Claude Code.",
+  "description": "Montuno, a video editing timeline for Claude Code and claude.ai.",
   "owner": { "name": "Montuno" },
   "plugins": [
     {
       "name": "montuno",
       "source": "./",
-      "description": "Edit video with Claude Code on a real timeline that both of you can change."
+      "description": "Edit video with Claude on a real timeline that both of you can change."
     }
   ]
 }

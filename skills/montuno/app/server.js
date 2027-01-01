@@ -2,11 +2,11 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const PORT = +process.env.TIMELINE_PORT || 4777;
-const os = require('os'), Shared = require('./shared.js'), { apply } = require('./ops.js'), { installed } = require('./tools.js'), U = require('./update.js');
+const os = require('os'), Shared = require('./shared.js'), { apply } = require('./ops.js'), { installed } = require('./tools.js'), U = require('./update.js'), Making = require('./making.js'), Templates = require('./templates.js'), { keyOf, copyFiles } = Templates;
 // Videos live in Movies (Mac) or Videos (Windows, Linux). A folder from the first version of this editor is kept.
 const VIDEOS = path.join(os.homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos'), OLD = path.join(VIDEOS, 'Claude Timeline');
 const HOME = process.env.TIMELINE_HOME || (fs.existsSync(OLD) ? OLD : path.join(VIDEOS, 'Montuno'));
-fs.mkdirSync(HOME, { recursive: true });
+fs.mkdirSync(HOME, { recursive: true }); const shelf = Templates(HOME); // the user's templates
 const cleanName = n => Shared.cleanName(n);
 // file names for exports: the video's name in any alphabet, and the time on the user's clock
 const fileName = (n, extra = '') => { const d = new Date(), z = x => String(x).padStart(2, '0'); return `${(n || '').replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').trim() || 'video'}${extra}-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.mp4`; };
@@ -14,7 +14,7 @@ const timeOf = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; }
 const newestFilm = v => { const dir = path.join(HOME, v, 'exports'); try { return fs.readdirSync(dir).filter(f => /\.mp4$/i.test(f) && !f.includes(' - how it was built-')).map(f => ({ name: f, at: timeOf(path.join(dir, f)) })).sort((a, b) => b.at - a.at)[0]; } catch {} };
 const listProjects = () => fs.readdirSync(HOME, { withFileTypes: true }).filter(d => d.isDirectory() && fs.existsSync(path.join(HOME, d.name, 'project.json')))
   .map(d => { const f = path.join(HOME, d.name, 'project.json'), o = { name: d.name, changed: fs.statSync(f).mtimeMs, poster: timeOf(path.join(HOME, d.name, '.cache', 'poster.jpg')), film: newestFilm(d.name) };
-    try { const p = JSON.parse(fs.readFileSync(f)); Object.assign(o, { width: p.width, height: p.height, clips: p.clips.length, length: Math.max(0, ...p.clips.map(c => c.start + c.dur)) }); } catch {} return o; }).sort((a, b) => b.changed - a.changed);
+    try { const p = JSON.parse(fs.readFileSync(f)); Object.assign(o, { width: p.width, height: p.height, clips: p.clips.length, making: p.clips.filter(c => c.making).length, length: Math.max(0, ...p.clips.map(c => c.start + c.dur)) }); } catch {} return o; }).sort((a, b) => b.changed - a.changed);
 
 const KINDS = { video: /\.(mp4|mov|m4v|webm|mkv)$/i, audio: /\.(mp3|wav|m4a|aac|ogg|flac)$/i, image: /\.(png|jpe?g|webp)$/i };
 const kindOf = n => Object.keys(KINDS).find(k => KINDS[k].test(n));
@@ -37,10 +37,13 @@ function check(p) {
     for (const k of ['in', 'volume', 'fadeIn', 'fadeOut', 'scale', 'motionDur', 'transDur']) if (c[k] !== undefined && !num(c[k], 0)) throw Error(`clip ${c.id}: bad ${k}`);
     for (const k of ['x', 'y']) if (c[k] !== undefined && !num(c[k])) throw Error(`clip ${c.id}: bad ${k}`);
     if (t.kind === 'text') { if (typeof c.text !== 'string') throw Error(`clip ${c.id}: text missing`); if (c.size !== undefined && !num(c.size, 1)) throw Error(`clip ${c.id}: size must be a number`); if (c.times !== undefined && !(Array.isArray(c.times) && c.times.every(x => num(x)))) throw Error(`clip ${c.id}: times must be a list of seconds`); }
-    else if (typeof c.media !== 'string') throw Error(`clip ${c.id}: media missing`);
+    else if (c.making && !c.making.key) { c.making = Making.clean(c.making, c, t.kind); c.media ??= ''; } // written straight into the file
+    else if (c.making && !(typeof c.making.key === 'string' && Array.isArray(c.making.frames) && Number.isFinite(c.making.dur))) throw Error(`clip ${c.id}: bad making`);
+    if (t.kind === 'text') delete c.making; else if (typeof c.media !== 'string') throw Error(`clip ${c.id}: media missing`);
   }
   return p;
 }
+const QUIET = +process.env.TIMELINE_QUIET || 150e3; // how long a user looks at a black picture before the chat hears about it
 const run = (cmd, args, opt = {}) => new Promise((ok, no) => execFile(cmd, args, { maxBuffer: 1 << 28, ...opt }, (e, out, err) => e ? no(Error(String(err).slice(-600) || e.message)) : ok(out)));
 /* ---------- http ---------- */
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -59,7 +62,6 @@ function file(req, res, folder, name) {
   res.writeHead(head['content-range'] ? 206 : 200, { ...head, 'content-length': b - a + 1 });
   const s = fs.createReadStream(full, { start: a, end: Math.max(a, b) }); s.on('error', () => res.destroy()); res.on('close', () => s.destroy()); s.pipe(res);
 }
-const keyOf = (name, st) => crypto.createHash('sha1').update('2' + name + st.size + st.mtimeMs).digest('hex').slice(0, 16); // names the previews of a file
 /* ---------- shared by all videos: brand kit and the tools Claude can use ---------- */
 const own = f => path.join(HOME, f), readOwn = (f, d) => { try { return JSON.parse(fs.readFileSync(own(f))); } catch { return d; } };
 const writeOwn = (f, v) => { fs.writeFileSync(own(f) + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(own(f) + '.tmp', own(f)); };
@@ -85,6 +87,12 @@ const send = (type, data = {}) => { for (const r of clients) r.write(`data: ${JS
 
 /* ---------- project: project.json is the single source of truth ---------- */
 let project, lastText = '', hist = null;
+// Puts finished files in place of their stand-ins; gives the same object back when there is nothing to do.
+function finished(p) {
+  const got = c => c.making && making.done(c.making.key); if (!p.clips.some(got)) return p;
+  return { ...p, clips: p.clips.map(c => { const m = got(c); if (!m) return c; const { making: _, ...o } = c, len = m.duration ?? Infinity; o.media = m.name; if (len - (o.in || 0) < 0.1) o.in = 0;
+    if (len - (o.in || 0) < o.dur - 0.05) o.dur = Math.max(1, Math.floor((len - (o.in || 0)) * p.fps + 1e-6)) / p.fps; return o; }) };
+}
 const write = () => { lastText = JSON.stringify(project, null, 2); fs.writeFileSync(PROJECT + '.tmp', lastText); fs.renameSync(PROJECT + '.tmp', PROJECT); };
 function readDisk() { // picks up edits made to the file outside the browser (by Claude)
   let text; try { text = fs.readFileSync(PROJECT, 'utf8'); } catch { return; }
@@ -92,7 +100,7 @@ function readDisk() { // picks up edits made to the file outside the browser (by
   const first = !project; lastText = text;
   try { const p = check(JSON.parse(text));
     if (first) { p.rev = Math.max((+p.rev || 0) + 1, Math.floor(Date.now() / 1000)); project = p; return; } // opening is not an edit: the file keeps its time, and pages from before a restart notice the new number
-    p.rev = project.rev + 1; project = p; write(); if (hist) record('claude'); send('project', { rev: p.rev, by: 'file' }); console.log('project.json changed on disk, now rev', p.rev); }
+    p.rev = project.rev + 1; project = finished(p); write(); if (hist) record('claude'); send('project', { rev: p.rev, by: 'file' }); console.log('project.json changed on disk, now rev', p.rev); }
   catch (e) { console.error('project.json rejected:', e.message); send('bad', { message: e.message }); }
 }
 readDisk();
@@ -127,7 +135,7 @@ function scan() {
     seen.add(name);
     const key = keyOf(name, st);
     if (media.get(name)?.key === key) continue;
-    const m = { name, kind, key, added: Math.round(st.birthtimeMs), status: 'preparing' };
+    const m = { name, kind, key, added: Math.round(st.birthtimeMs), placed: Math.round(st.ctimeMs), status: 'preparing' };
     media.set(name, m); changed = true;
     queue = queue.then(() => prepare(m)).catch(e => { m.status = 'error'; m.error = e.message; console.error(name, e.message); }).then(() => send('media'));
   }
@@ -164,20 +172,25 @@ async function prepare(m) {
 }
 scan();
 for (const f of fs.readdirSync(CACHE)) if (/^[0-9a-f]{16}\./.test(f) && ![...media.values()].some(m => f.startsWith(m.key))) fs.rmSync(path.join(CACHE, f)); // previews of files that are gone
+/* ---------- scenes that are still being made: their pictures are followed, and the finished file takes the place of the stand-in ---------- */
+const making = Making.follow({ MEDIA, CACHE, media, scan, project: () => project, send, hand: key => {
+  const l = project.clips.filter(c => c.making?.key === key); if (!l.length) return; const names = [...new Set(l.map(c => c.label || 'a scene'))], plan = l[0].dur; project = { ...finished(project), rev: project.rev + 1 }; write();
+  const cut = plan - project.clips.find(c => c.id === l[0].id).dur; record('claude', `Finished "${names[0]}"${cut > 0.05 ? `, ${cut.toFixed(1)} s shorter than planned` : ''}`); send('project', { rev: project.rev, by: 'making', names }); if (l.some(c => c.media)) send('media'); } });
+let beat = 0;
 const poll = setInterval(() => {
   if (!fs.existsSync(MEDIA)) { clearInterval(poll); for (const r of clients) r.end(); open.delete(NAME); return; } // folder was moved or deleted
-  readDisk(); scan();
+  readDisk(); scan(); if (++beat % 2) making.tick();
 }, 500);
 
 /* ---------- export: always from the original files ---------- */
 let exporting = null;
 function exportVideo(texts, how) { // how: for the build reel, which needs the finished video as a file first
-  const p = project, on = p.tracks.filter(t => !t.off), W = p.width, H = p.height;
+  const p = { ...project, clips: project.clips.filter(c => c.media || !c.making) }, on = p.tracks.filter(t => !t.off), W = p.width, H = p.height;
   const byTrack = id => p.clips.filter(c => c.track === id).sort((a, b) => a.start - b.start); // a clip covers the tail of the one before it
   const joins = Shared.joins(p), talk = p.clips.some(c => c.dip) ? Shared.speech(p, n => media.get(n)) : [];
   const all = on.flatMap(t => byTrack(t.id));
-  if (!all.length) throw Error('The timeline is empty');
-  const total = Math.max(...all.map(c => c.start + c.dur));
+  if (!all.length) throw Error(p.clips.length < project.clips.length ? 'No scene is finished yet' : 'The timeline is empty');
+  const total = Math.max(...project.clips.filter(c => on.some(t => t.id === c.track)).map(c => c.start + c.dur)); // scenes that are not finished keep their place
   const work = fs.mkdtempSync(path.join(CACHE, 'export-'));
   const args = ['-y', '-v', 'error', '-progress', 'pipe:1', '-f', 'lavfi', '-i', `color=black:s=${W}x${H}:r=${p.fps}:d=${total},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-f', 'lavfi', '-t', String(total), '-i', 'anullsrc=r=48000:cl=stereo'];
   const f = [], aud = ['[1:a]']; let n = 2, last = '0:v';
@@ -279,12 +292,18 @@ const linked = () => !!waiter || !!everyone.res || Date.now() - Math.max(heard, 
 const status = () => ({ linked: linked(), working, queued: chat.filter(m => m.who === 'you' && !m.sent).length });
 const saveChat = () => { chat = chat.slice(-200); fs.writeFileSync(CHAT + '.tmp', JSON.stringify(chat, null, 1)); fs.renameSync(CHAT + '.tmp', CHAT); };
 const tellChat = () => send('chat', { chat, ...status() });
-let wasLinked = false; const watch = setInterval(() => { if (!fs.existsSync(MEDIA)) return clearInterval(watch); if (linked() !== wasLinked) { wasLinked = linked(); tellChat(); } }, 1000);
+let wasLinked = false; const watch = setInterval(() => { if (!fs.existsSync(MEDIA)) return clearInterval(watch); if (linked() !== wasLinked) { wasLinked = linked(); tellChat(); } nudge(); }, 1000);
 function deliver() {
   const l = chat.filter(m => m.who === 'you' && !m.sent); if (!(waiter || everyone.res) || !l.length) return false;
   readDisk(); keepVersion('Before: ' + l[0].text.slice(0, 60), true);
   for (const m of l) addStep({ at: Date.now(), by: 'you', ask: m.text.slice(0, 300) });
-  const r = waiter || everyone.res; if (waiter) waiter = null; else everyone.res = null; for (const m of l) m.sent = true; working = true; saveChat(); json(r, 200, { video: NAME, messages: l.map(({ text, playhead, clip }) => ({ text, playhead, clip })) }); tellChat();
+  const r = waiter || everyone.res; if (waiter) waiter = null; else everyone.res = null; for (const m of l) m.sent = true; working = true; saveChat(); json(r, 200, { video: NAME, messages: l.map(({ text, playhead, clip, how }) => ({ text, playhead, clip, ...(how ? { how } : {}) })) }); tellChat();
+}
+// The user has the page open and sees no picture: tells the listening chat, once, how to show its work. `messages` stays for older chats.
+const nudged = new Set(); function nudge() {
+  if (!clients.size || !(waiter || everyone.res)) return; const s = hist.steps.at(-1), calm = s ? Date.now() - s.at : 0, shows = project.tracks.filter(t => t.kind === 'video' && !t.off).map(t => t.id), slow = making.empty(QUIET * 1.6);
+  const note = !project.clips.some(c => shows.includes(c.track)) && s?.by === 'claude' && calm > QUIET && calm < 3600e3 ? 'empty' : slow.length ? 'nopictures' : ''; if (!note || nudged.has(note)) return; nudged.add(note);
+  const r = waiter || everyone.res; if (waiter) waiter = null; else everyone.res = null; json(r, 200, { video: NAME, messages: [], note, places: slow.flatMap(w => w.m.frames).slice(0, 12) });
 }
 const IDEAS = path.join(CACHE, 'ideas.json'); let ideas = []; try { ideas = JSON.parse(fs.readFileSync(IDEAS)); } catch {}
 /* ---------- versions: whole copies of project.json; the newest 30 automatic ones are kept ---------- */
@@ -295,27 +314,41 @@ function keepVersion(name, auto) {
   fs.writeFileSync(path.join(VERS, id + '.json'), JSON.stringify({ name, auto: !!auto, clips: p.clips, project: p }));
   for (const v of versions().filter(v => v.auto).slice(30)) fs.rmSync(path.join(VERS, v.id + '.json'));
 }
-const looks = new Map(); // pictures of the timeline, drawn by the open editor page
+let styled = null; const looks = new Map(); // pictures of the timeline, drawn by the open editor page
 
 /* ---------- requests for this project ---------- */
 async function handle(req, res, u, p) {
     const is = (m, x) => req.method === m && p === x;
-    if (is('GET', '/api/events')) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`data: ${JSON.stringify({ type: 'hello', v: Math.max(...['index.html', 'shared.js', 'build.js', 'studio.js', 'version.js', 'look.css'].map(f => fs.statSync(path.join(__dirname, f)).mtimeMs)) })}\n\n`); clients.add(res); return req.on('close', () => clients.delete(res)); }
+    if (is('GET', '/api/events')) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`data: ${JSON.stringify({ type: 'hello', v: Math.max(...['index.html', 'shared.js', 'build.js', 'studio.js', 'scenes.js', 'shelf.js', 'version.js', 'look.css'].map(f => fs.statSync(path.join(__dirname, f)).mtimeMs)) })}\n\n`); clients.add(res); return req.on('close', () => clients.delete(res)); }
     if (is('GET', '/api/project')) { readDisk(); return json(res, 200, project); }
-    if (is('GET', '/api/media')) return json(res, 200, [...media.values()].map(m => ({ ...m, path: path.join(MEDIA, m.name) })));
+    if (is('GET', '/api/media')) return json(res, 200, [...media.values()].map(m => ({ ...m, path: path.join(MEDIA, m.name), ...(making.old(m.name) ? { old: true } : {}) })));
     if (is('PUT', '/api/project')) {
       const b = await body(req); readDisk();
       if (b.base !== project.rev) return json(res, 409, { rev: project.rev });
       try { check(b.project); } catch (e) { return json(res, 400, { error: e.message }); }
-      project = { ...b.project, rev: project.rev + 1 }; write(); record(b.by === 'file' ? 'claude' : 'you', b.note); send('project', { rev: project.rev, by: b.by });
-      return json(res, 200, { rev: project.rev });
+      const p = finished(b.project); project = { ...p, rev: project.rev + 1 }; write(); record(b.by === 'file' ? 'claude' : 'you', b.note); send('project', { rev: project.rev, by: b.by }); json(res, 200, { rev: project.rev });
+      if (p !== b.project) { project.rev++; write(); send('project', { rev: project.rev, by: 'making' }); } // Undo went back to a stand-in whose scene is finished
+      return;
     }
     if (is('POST', '/api/edit')) {
       readDisk(); const b = await body(req); let r;
       try { r = apply(project, b.ops, n => media.get(n)); check(r.project); } catch (e) { return json(res, 400, { error: e.message }); }
+      for (const id of r.touched) { const c = r.project.clips.find(c => c.id === id); if (c?.making && project.clips.find(c => c.id === id)?.making?.key !== c.making.key) making.again(c.making.key); }
       if (!b.dryRun) { project = { ...r.project, rev: project.rev + 1 }; write(); record(b.by === 'fix' ? 'you' : 'claude', b.note); send('project', { rev: project.rev, by: b.by === 'fix' ? 'fix' : 'claude', touched: r.touched }); }
       return json(res, 200, { rev: project.rev, touched: r.touched, notes: r.notes });
     }
+    if (is('POST', '/api/style')) { // the style of a template, or of another video, on this one: one step, so one Undo takes it back
+      const b = await body(req), t = styleOf(b.template); if (!t) return json(res, 404, { error: `No template called "${b.template}"` });
+      readDisk(); const page = b.by === 'page', base = styled?.rev === project.rev ? styled.was : project, { project: p } = Shared.restyle(base, t.project), now = new Map(project.clips.map(c => [c.id, JSON.stringify(c)])), touched = p.clips.filter(c => JSON.stringify(c) !== now.get(c.id)).map(c => c.id);
+      // trying one style after another starts from the video as it was before the first
+      if (touched.length) { check(p); project = { ...p, rev: project.rev + 1 }; styled = { rev: project.rev, was: base }; write(); record(page ? 'you' : 'claude', `Used the style of "${t.name}"`); send('project', { rev: project.rev, by: page ? 'style' : 'claude', touched, name: t.name }); }
+      return json(res, 200, { rev: project.rev, touched, name: t.name });
+    }
+    if (is('POST', '/api/bring')) { // one scene or sound of a template joins this video's files; the page puts it on the timeline
+      const b = await body(req), n = shelf.find(b.template), c = n && shelf.project(n).clips.find(c => c.id === b.clip); if (!c?.media) return json(res, 404, { error: 'That is not in the template any more' });
+      const name = shelf.give(n, c.media, dir('')); scan(); return json(res, 200, { name, clip: c });
+    }
+    if (is('GET', '/api/making')) return json(res, 200, making.list());
     if (is('GET', '/api/ideas')) return json(res, 200, ideas);
     if (is('PUT', '/api/ideas')) { const l = (await body(req)).ideas; if (!Array.isArray(l) || l.some(i => typeof i?.title !== 'string' || typeof i?.prompt !== 'string')) return json(res, 400, { error: 'ideas must be a list with title and prompt' });
       ideas = l.slice(0, 6).map(i => ({ title: i.title.slice(0, 80), why: String(i.why || '').slice(0, 200), prompt: i.prompt.slice(0, 1000), ...(i.uses ? { uses: String(i.uses).slice(0, 60) } : {}) })); fs.writeFileSync(IDEAS, JSON.stringify(ideas)); send('ideas', { ideas }); return json(res, 200, {}); }
@@ -326,7 +359,7 @@ async function handle(req, res, u, p) {
     if (is('POST', '/api/versions/restore')) {
       const id = String((await body(req)).id), f = path.join(VERS, id + '.json'); if (!/^\d+$/.test(id) || !fs.existsSync(f)) return json(res, 404, { error: 'That version is gone' });
       readDisk(); const old = JSON.parse(fs.readFileSync(f)), p = check(old.project); keepVersion('Before going back', true);
-      project = { ...p, name: project.name, rev: project.rev + 1 }; write(); record('you', `Went back to "${old.name}"`); send('project', { rev: project.rev, by: 'version' }); return json(res, 200, versions());
+      project = { ...finished(p), name: project.name, rev: project.rev + 1 }; write(); record('you', `Went back to "${old.name}"`); send('project', { rev: project.rev, by: 'version' }); return json(res, 200, versions());
     }
     if (is('POST', '/api/logo')) { // puts the brand logo among this video's files
       const l = brandLogo(); if (!l) return json(res, 404, { error: 'No logo saved yet' });
@@ -337,7 +370,7 @@ async function handle(req, res, u, p) {
     if (is('POST', '/api/chat')) {
       const b = await body(req), text = String(b.text || '').trim().slice(0, 8000); if (!text) return json(res, 400, { error: 'Type something first' });
       const c = project.clips.find(c => c.id === b.clip);
-      chat.push({ who: 'you', text, at: Date.now(), playhead: b.playhead, ...(c ? { clip: { id: c.id, shows: c.text ?? c.label ?? c.media } } : {}) }); saveChat(); tellChat(); deliver(); return json(res, 200, status());
+      chat.push({ who: 'you', text, at: Date.now(), playhead: b.playhead, ...(b.how ? { how: b.how === 'template' ? 'template' : true } : {}), ...(c ? { clip: { id: c.id, shows: c.text ?? c.label ?? c.media } } : {}) }); saveChat(); tellChat(); deliver(); return json(res, 200, status());
     }
     if (is('POST', '/api/say')) { // Claude's side: a short progress line, or the finished answer
       const b = await body(req); chat = chat.filter(m => !m.busy); chat.push({ who: 'claude', text: String(b.text || '').slice(0, 8000), at: Date.now(), ...(b.busy ? { busy: true } : {}) }); working = !!b.busy; saveChat(); tellChat(); return json(res, 200, {});
@@ -369,6 +402,7 @@ async function handle(req, res, u, p) {
     if (is('POST', '/api/export')) {
       const b = await body(req);
       if (exporting) return json(res, 409, { error: 'An export is already running' });
+      const open = project.clips.filter(c => c.making && !c.media); if (open.length && !b.without) return json(res, 400, { error: `Not finished yet: ${open.map(c => c.label || 'a scene').join(', ')}` });
       try { exportVideo(b.texts || {}); } catch (e) { return json(res, 400, { error: e.message }); }
       return json(res, 200, {});
     }
@@ -383,11 +417,13 @@ async function handle(req, res, u, p) {
     for (const [pre, folder] of [['/media/', MEDIA], ['/cache/', CACHE], ['/exports/', EXPORTS]]) if (req.method === 'GET' && p.startsWith(pre)) return file(req, res, folder, p.slice(pre.length));
     res.writeHead(404); res.end();
 }
-const ctx = { exporting: () => !!exporting || !!reel, flush: () => histT && saveSteps(), handle, deliver, tellChat, idle: () => { if (working) { working = false; chat = chat.filter(m => !m.busy); tellChat(); } }, busy: () => clients.size > 0 || !!exporting || [...media.values()].some(m => m.status === 'preparing') };
+const ctx = { tell: send, now: () => { readDisk(); return project; }, exporting: () => !!exporting || !!reel, flush: () => histT && saveSteps(), handle, deliver, tellChat, idle: () => { if (working) { working = false; chat = chat.filter(m => !m.busy); tellChat(); } }, busy: () => clients.size > 0 || !!exporting || [...media.values()].some(m => m.status === 'preparing') };
 open.set(NAME, ctx); return ctx;
 }
 
 /* ---------- server ---------- */
+const videoOf = n => { const x = cleanName(n).toLowerCase(); return listProjects().find(v => v.name.toLowerCase() === x); }, tellAll = type => { for (const o of open.values()) o.tell(type); };
+const styleOf = n => { const t = shelf.find(n), v = !t && videoOf(n); return t ? { name: t, project: shelf.project(t) } : v && { name: v.name, project: openProject(v.name).now() }; };
 let lastUse = Date.now(), updating = false; const exportsRun = () => [...open.values()].some(o => o.exporting());
 http.createServer(async (req, res) => {
   try {
@@ -400,7 +436,7 @@ http.createServer(async (req, res) => {
     if (!p.endsWith('/listen')) lastUse = Date.now(); // a listening chat alone does not keep the server running
     if (p === '/' && req.method === 'GET') return file(req, res, __dirname, 'home.html');
     if (p.startsWith('/fonts/') && req.method === 'GET') return file(req, res, path.join(__dirname, 'fonts'), p.slice(7));
-    if (['/shared.js', '/build.js', '/studio.js', '/version.js', '/look.css'].includes(p) && req.method === 'GET') return file(req, res, __dirname, p.slice(1));
+    if (['/shared.js', '/build.js', '/studio.js', '/scenes.js', '/shelf.js', '/version.js', '/look.css'].includes(p) && req.method === 'GET') return file(req, res, __dirname, p.slice(1));
     if (p === '/ping') return json(res, 200, { app: 'montuno', version: U.VERSION, home: HOME, pid: process.pid, dir: __dirname, busy: exportsRun() });
     if (p === '/update' && req.method === 'GET') return json(res, 200, await U.check(own('.update.json'), u.searchParams.has('known') ? false : undefined));
     if (p === '/update' && req.method === 'POST') { // the Update button in the editor, or its "what is new" was read
@@ -434,20 +470,31 @@ http.createServer(async (req, res) => {
       const b = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e7) return json(res, 413, { error: 'That logo is larger than 20 MB' }); b.push(c); }
       fs.mkdirSync(own('.brand'), { recursive: true }); const old = brandLogo(); if (old) fs.rmSync(path.join(own('.brand'), old)); fs.writeFileSync(path.join(own('.brand'), 'logo.' + x), Buffer.concat(b)); return json(res, 200, brand());
     }
+    if (p === '/templates' && req.method === 'GET') return json(res, 200, shelf.list());
+    if (p === '/templates' && req.method === 'POST') { // keeps a video as a template, or puts a removed one back
+      const b = await body(req); try {
+        if (b.restore) { const t = shelf.restore(b.restore); tellAll('templates'); return json(res, 200, t); }
+        const v = videoOf(b.video); if (!v) return json(res, 404, { error: `No video called "${b.video}"` }); const now = openProject(v.name).now(), film = v.film && v.film.at >= v.changed && path.join(HOME, v.name, 'exports', v.film.name);
+        const t = shelf.save({ from: path.join(HOME, v.name), project: now, name: b.name || v.name, replace: b.replace, film }); tellAll('templates'); return json(res, 200, t);
+      } catch (e) { return json(res, 409, { error: e.message, had: e.had }); }
+    }
+    const tm = /^\/templates\/([^/]+)(?:\/(.+))?$/.exec(p);
+    if (tm) {
+      const n = shelf.find(tm[1]), at = (...a) => path.join(shelf.dir(n), ...a), x = tm[2]; if (!n) return json(res, 404, { error: 'That template is gone' });
+      if (req.method === 'POST' && x === 'remove') { const id = shelf.remove(n); tellAll('templates'); return json(res, 200, { id }); }
+      if (req.method === 'GET') { if (!x) return json(res, 200, shelf.detail(n)); if (x === 'film.mp4') return file(req, res, at(), x); if (x === 'poster.jpg') return file(req, res, at('.cache'), x); const m = /^(media|cache)\/([^/]+)$/.exec(x); if (m) return file(req, res, at(m[1] === 'cache' ? '.cache' : 'media'), m[2]); }
+    }
     if (p === '/projects' && req.method === 'GET') return json(res, 200, listProjects());
     if (p === '/projects' && req.method === 'POST') {
       const b = await body(req), name = cleanName(b.name);
       if (!name) return json(res, 400, { error: 'Give the video a name' });
-      const same = listProjects().find(x => x.name.toLowerCase() === name.toLowerCase()), use = same?.name || name;
-      if (b.from) { // a new video that starts as a copy of another one
-        const src = listProjects().find(x => x.name.toLowerCase() === cleanName(b.from).toLowerCase()), to = path.join(HOME, use); if (!src) return json(res, 404, { error: `No video called "${b.from}"` }); if (same) return json(res, 409, { error: 'There already is a video with that name' });
-        const from = path.join(HOME, src.name), tmp = path.join(HOME, '.copy-' + crypto.randomUUID()); fs.mkdirSync(tmp); // hidden until it is complete
-        try { for (const d of ['media', '.cache']) fs.cpSync(path.join(from, d), path.join(tmp, d), { recursive: true, preserveTimestamps: true, mode: fs.constants.COPYFILE_FICLONE, filter: f => !/\/(export-|up-)[^/]*$|\/ideas\.json$/.test(f) });
-          for (const n of fs.readdirSync(path.join(tmp, 'media'))) { // the copy has its own file time, so its previews need the matching names
-            const a = keyOf(n, fs.statSync(path.join(from, 'media', n))), z = keyOf(n, fs.statSync(path.join(tmp, 'media', n))), c = path.join(tmp, '.cache'); if (a === z) continue;
-            for (const f of fs.readdirSync(c).filter(f => f.startsWith(a + '.'))) fs.renameSync(path.join(c, f), path.join(c, z + f.slice(16)));
-            const j = path.join(c, z + '.json'); if (fs.existsSync(j)) fs.writeFileSync(j, fs.readFileSync(j, 'utf8').replaceAll(a, z)); }
-          fs.writeFileSync(path.join(tmp, 'project.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(from, 'project.json'))), name: use }, null, 2)); fs.renameSync(tmp, to); } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
+      if (name.toLowerCase() === Templates.FOLDER.toLowerCase()) return json(res, 400, { error: 'Your templates are kept in a folder with that name. Choose another one' });
+      const same = videoOf(name), use = same?.name || name, want = b.template || b.from;
+      if (want) { // a new video that starts as a copy of a template or of another video
+        const v = !b.template && videoOf(want), t = !v && shelf.find(want), from = t ? shelf.dir(t) : v && path.join(HOME, v.name); if (!from) return json(res, 404, { error: `No ${b.template ? 'template' : 'video'} called "${want}"` }); if (same) return json(res, 409, { error: 'There already is a video with that name' });
+        const tmp = path.join(HOME, '.copy-' + crypto.randomUUID()); fs.mkdirSync(tmp); // hidden until it is complete
+        try { copyFiles(from, tmp); const { saved, template, ...o } = JSON.parse(fs.readFileSync(path.join(from, 'project.json')));
+          fs.writeFileSync(path.join(tmp, 'project.json'), JSON.stringify({ ...o, name: use, ...(t ? { template: t } : {}) }, null, 2)); fs.renameSync(tmp, path.join(HOME, use)); } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
       }
       openProject(use); return json(res, 200, { name: use, created: !same, folder: path.join(HOME, use), url: `http://localhost:${PORT}/v/${encodeURIComponent(use)}/` });
     }
